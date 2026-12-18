@@ -35,11 +35,15 @@ endif()
 # Find or locate bison++ if requested
 if(FLEXPP_USE_BISON)
     # Try to find bisonpp package first
-    # A Darwin cross build cannot run the bison++ it builds for the target,
-    # so it takes the build host's from the osx toolchain's host prefix.
+    # Cross builds cannot run target-built bison++; use the toolchain's
+    # build-host ports instead.
     set(flexpp_tool_ports ${ASV_PLAT_PORTS})
-    if(APPLE AND CMAKE_CROSSCOMPILING)
-        set(flexpp_tool_ports ${OSX_CROSS_HOST_PREFIX})
+    if(CMAKE_CROSSCOMPILING)
+        if(WIN32)
+            set(flexpp_tool_ports ${WIN_CROSS_HOST_PREFIX})
+        elseif(APPLE)
+            set(flexpp_tool_ports ${OSX_CROSS_HOST_PREFIX})
+        endif()
     endif()
     find_package(bisonpp CONFIG REQUIRED PATHS ${flexpp_tool_ports} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     print_target_properties(
