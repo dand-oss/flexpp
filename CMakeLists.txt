@@ -35,7 +35,16 @@ endif()
 # Find or locate bison++ if requested
 if(FLEXPP_USE_BISON)
     # Try to find bisonpp package first
-    find_package(bisonpp QUIET)
+    # A Darwin cross build cannot run the bison++ it builds for the target,
+    # so it takes the build host's from the osx toolchain's host prefix.
+    set(flexpp_tool_ports ${ASV_PLAT_PORTS})
+    if(APPLE AND CMAKE_CROSSCOMPILING)
+        set(flexpp_tool_ports ${OSX_CROSS_HOST_PREFIX})
+    endif()
+    find_package(bisonpp CONFIG REQUIRED PATHS ${flexpp_tool_ports} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    print_target_properties(
+        bisonpp::bison++
+    )
     
     if(bisonpp_FOUND)
         message(STATUS "Found bisonpp package: ${BISONPP_EXECUTABLE}")
@@ -131,16 +140,28 @@ target_sources(firstflex PRIVATE
     src/initscan.c
 )
 
-# Generate scan.c from scan.l using firstflex
+# Generate scan.c from scan.l using firstflex. A Darwin cross build cannot
+# run firstflex, so the build host's flex++ takes its place.
+set(flexpp_scan_generator firstflex)
+if(APPLE AND CMAKE_CROSSCOMPILING)
+    find_program(FLEXPP_HOST_EXECUTABLE
+        NAMES flex++
+        PATHS ${OSX_CROSS_HOST_PREFIX}/bin
+        NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH
+        REQUIRED
+    )
+    set(flexpp_scan_generator ${FLEXPP_HOST_EXECUTABLE})
+endif()
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/scan.c
-    COMMAND firstflex 
+    COMMAND ${flexpp_scan_generator}
         -ist 
         -S${CMAKE_CURRENT_SOURCE_DIR}/src/flexskel.cc 
         -H${CMAKE_CURRENT_SOURCE_DIR}/src/flexskel.h 
         ${CMAKE_CURRENT_SOURCE_DIR}/src/scan.l 
         > ${CMAKE_CURRENT_BINARY_DIR}/scan.c
-    DEPENDS firstflex
+    DEPENDS ${flexpp_scan_generator}
     DEPENDS src/scan.l
     DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/parse.h
     COMMENT "Generating scan.c with firstflex"
@@ -156,6 +177,11 @@ endif()
 
 set_target_properties(${libname} PROPERTIES OUTPUT_NAME "flex++")
 target_sources(${libname} PRIVATE src/libmain.c)
+if(APPLE)
+    # libmain.c calls the yylex of the program that links this library;
+    # the Mach-O linker rejects that undefined symbol unless told to defer it.
+    target_link_options(${libname} PRIVATE "LINKER:-undefined,dynamic_lookup")
+endif()
 
 if(WIN32)
     # Export all symbols from Windows DLL
